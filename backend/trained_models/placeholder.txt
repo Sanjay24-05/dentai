@@ -1,0 +1,2 @@
+Place your trained YOLOv8 PyTorch model file here and name it `best.pt`.
+The application expects this file to be located at `backend/trained_models/best.pt` by default, or you can configure its path in `backend/.env` using the `YOLO_MODEL_PATH` variable.

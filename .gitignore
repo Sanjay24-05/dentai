@@ -1,0 +1,52 @@
+# Python Ignore
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node/React Ignore
+node_modules/
+dist/
+dist-ssr/
+*.local
+.eslintcache
+.yarn-clean
+
+# Environment variables
+.env
+.env.production
+.env.development
+.env.local
+
+# Project Uploads/Outputs (keep folder but ignore contents)
+backend/data/uploads/*
+backend/data/predictions/*
+backend/data/reports/*
+!backend/data/uploads/.gitkeep
+!backend/data/predictions/.gitkeep
+!backend/data/reports/.gitkeep
+backend/data/history.json
+
+# Models
+backend/trained_models/*.pt
+backend/trained_models/*.onnx
+!backend/trained_models/placeholder.txt
+
+# IDE / System
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
