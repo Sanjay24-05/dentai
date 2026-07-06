@@ -73,6 +73,16 @@ export const DiseaseList: React.FC<DiseaseListProps> = ({ detections }) => {
                   <span className="font-outfit text-base font-bold text-slate-800 dark:text-slate-200">
                     {det.disease_name}
                   </span>
+
+                  {/* Tooth Number Badge */}
+                  {det.tooth_number && (
+                    <span 
+                      title={det.tooth_label}
+                      className="rounded-md border border-brand-200 bg-brand-50/70 px-2 py-0.5 text-xs font-bold text-brand-600 dark:border-brand-900/30 dark:bg-brand-950/20 dark:text-brand-400 shadow-sm"
+                    >
+                      Tooth {det.tooth_number}
+                    </span>
+                  )}
                   
                   {/* Severity Badge */}
                   <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${getSeverityColor(det.severity)}`}>
@@ -100,6 +110,16 @@ export const DiseaseList: React.FC<DiseaseListProps> = ({ detections }) => {
               {/* Collapsible Content */}
               {isExpanded && (
                 <div className="border-t border-slate-100 p-4 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/20 text-sm flex flex-col gap-4">
+                  {/* Tooth Location Header */}
+                  {det.tooth_label && (
+                    <div>
+                      <h4 className="font-bold text-slate-700 dark:text-slate-300 mb-0.5">Location</h4>
+                      <p className="text-brand-600 dark:text-brand-400 text-xs font-bold">
+                        {det.tooth_label}
+                      </p>
+                    </div>
+                  )}
+
                   {/* Description */}
                   <div>
                     <h4 className="font-bold text-slate-700 dark:text-slate-300 mb-1">Description</h4>

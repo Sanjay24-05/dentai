@@ -10,6 +10,8 @@ export interface DiseaseDetection {
   recommended_treatment: string;
   lifestyle_recommendations: string;
   preventive_care: string;
+  tooth_number?: number;
+  tooth_label?: string;
 }
 
 export interface AnalysisResponse {
@@ -24,6 +26,8 @@ export interface AnalysisResponse {
   created_at: string;
   is_demo: boolean;
   demo_warning?: string;
+  patient_summary?: string;
+  clinical_summary?: string;
 }
 
 export interface HistoryItem {

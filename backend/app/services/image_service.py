@@ -5,6 +5,7 @@ from PIL import Image
 from typing import List, Dict, Any, Tuple
 from app.config import YOLO_MODEL_PATH, PREDICTION_DIR
 from app.services.advice_engine import AdviceEngine
+from app.services.tooth_mapper import ToothMapper
 
 
 class ImageService:
@@ -64,6 +65,13 @@ class ImageService:
         filename = os.path.basename(image_path)
         annotated_path = os.path.join(PREDICTION_DIR, f"annotated_{filename}")
 
+        # Get image dimensions
+        try:
+            with Image.open(image_path) as img:
+                width, height = img.size
+        except Exception:
+            width, height = 800, 600
+
         # Attempt to load model if not already loaded
         yolo_available, status_msg = cls.check_model_status()
         if yolo_available:
@@ -91,8 +99,13 @@ class ImageService:
                         class_id = int(box.cls[0])
                         class_name: str = cls._yolo_model.names[class_id]
 
-                        # Look up clinical advice & severity from AdviceEngine
-                        advice = AdviceEngine.get_advice(class_name)
+                        # Map to FDI Tooth Numbering
+                        cx = (x1 + x2) / 2.0
+                        cy = (y1 + y2) / 2.0
+                        norm_x = cx / width if width > 0 else 0.5
+                        norm_y = cy / height if height > 0 else 0.5
+                        tooth_number = ToothMapper.map_coordinates(norm_x, norm_y)
+                        tooth_label = ToothMapper.get_tooth_label(tooth_number)
 
                         detections.append({
                             "id": f"det_{len(detections) + 1}",
@@ -106,6 +119,8 @@ class ImageService:
                             "recommended_treatment": advice.get("recommended_treatment", ""),
                             "lifestyle_recommendations": advice.get("lifestyle_recommendations", ""),
                             "preventive_care": advice.get("preventive_care", ""),
+                            "tooth_number": tooth_number,
+                            "tooth_label": tooth_label
                         })
 
                 print(f"[DentAI] Inference complete. {len(detections)} detection(s) found.")
@@ -158,6 +173,16 @@ class ImageService:
         for i, raw_det in enumerate(demo_raw_detections):
             base_name = raw_det["disease_name"].replace(" [DEMO]", "")
             advice = AdviceEngine.get_advice(base_name)
+            
+            # Map coordinates for demo
+            bbox = raw_det["bounding_box"]
+            cx = (bbox[0] + bbox[2]) / 2.0
+            cy = (bbox[1] + bbox[3]) / 2.0
+            norm_x = cx / width if width > 0 else 0.5
+            norm_y = cy / height if height > 0 else 0.5
+            tooth_number = ToothMapper.map_coordinates(norm_x, norm_y)
+            tooth_label = ToothMapper.get_tooth_label(tooth_number)
+
             detections.append({
                 "id": f"det_demo_{i + 1}",
                 "disease_name": raw_det["disease_name"],
@@ -170,6 +195,8 @@ class ImageService:
                 "recommended_treatment": advice.get("recommended_treatment", ""),
                 "lifestyle_recommendations": advice.get("lifestyle_recommendations", ""),
                 "preventive_care": advice.get("preventive_care", ""),
+                "tooth_number": tooth_number,
+                "tooth_label": tooth_label
             })
 
         cls._create_annotated_image(image_path, annotated_path, detections)

@@ -13,6 +13,8 @@ class DiseaseDetection(BaseModel):
     recommended_treatment: str = Field(..., description="Recommended medical treatment")
     lifestyle_recommendations: str = Field(..., description="Lifestyle recommendations for patient care")
     preventive_care: str = Field(..., description="Preventive habits to avoid recurrence")
+    tooth_number: Optional[int] = Field(default=None, description="Tooth number in FDI notation")
+    tooth_label: Optional[str] = Field(default=None, description="Description of the mapped tooth")
 
 class AnalysisResponse(BaseModel):
     id: str = Field(..., description="Unique diagnostic run ID")
@@ -26,6 +28,8 @@ class AnalysisResponse(BaseModel):
     created_at: str = Field(..., description="Timestamp of when the analysis was performed")
     is_demo: bool = Field(default=False, description="Flag indicating if mockup predictions were used because YOLO model is not loaded")
     demo_warning: Optional[str] = Field(default=None, description="Warning explanation if using demo prediction")
+    patient_summary: Optional[str] = Field(default=None, description="Patient-friendly analysis summary")
+    clinical_summary: Optional[str] = Field(default=None, description="Clinician professional summary")
 
 class HistoryItem(BaseModel):
     id: str

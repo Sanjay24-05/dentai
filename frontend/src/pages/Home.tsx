@@ -181,6 +181,45 @@ export const Home: React.FC = () => {
                     annotatedUrl={analysis.annotated_image_url}
                     isDemo={analysis.is_demo}
                   />
+
+                  {/* Gemini AI Summaries Card */}
+                  {(analysis.patient_summary || analysis.clinical_summary) && (
+                    <div className="rounded-2xl border border-indigo-100/80 bg-gradient-to-br from-indigo-50/50 to-purple-50/30 p-5 shadow-md dark:border-indigo-950/30 dark:from-indigo-950/10 dark:to-purple-950/5">
+                      <div className="flex items-center gap-2 mb-4">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-tr from-indigo-650 to-purple-650 text-white text-xs font-bold shadow-md shadow-indigo-500/20">
+                          ✦
+                        </span>
+                        <h3 className="font-outfit text-sm font-bold text-slate-800 dark:text-slate-200">
+                          Gemini AI Insights
+                        </h3>
+                      </div>
+                      
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {analysis.patient_summary && (
+                          <div className="rounded-xl bg-white/70 p-4 border border-indigo-50/40 dark:bg-slate-900/60 dark:border-indigo-950/20 shadow-sm">
+                            <h4 className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 mb-1.5 uppercase tracking-wider">
+                              Patient Friendly Summary
+                            </h4>
+                            <p className="text-slate-600 dark:text-slate-300 text-xs leading-relaxed">
+                              {analysis.patient_summary}
+                            </p>
+                          </div>
+                        )}
+                        
+                        {analysis.clinical_summary && (
+                          <div className="rounded-xl bg-white/70 p-4 border border-indigo-50/40 dark:bg-slate-900/60 dark:border-indigo-950/20 shadow-sm">
+                            <h4 className="text-[10px] font-bold text-purple-650 dark:text-purple-400 mb-1.5 uppercase tracking-wider">
+                              Clinician Chart Note
+                            </h4>
+                            <p className="text-slate-600 dark:text-slate-350 text-xs leading-relaxed font-mono">
+                              {analysis.clinical_summary}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <DiseaseList detections={analysis.detections} />
                 </div>
 
