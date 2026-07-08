@@ -84,10 +84,39 @@ class ImageService:
             try:
                 print(f"[DentAI] Running YOLOv8 inference on: {image_path}")
 
-                # Run inference (conf=0.25 is a sensible default; tune as needed)
-                results = cls._yolo_model(image_path, conf=0.25, verbose=False)
+                # ── Per-class confidence thresholds ───────────────────────────────
+                # Fillings are radiographically ambiguous and the model over-fires
+                # on them at low confidence. Each class has its own minimum bar;
+                # anything below is silently discarded before reaching the UI.
+                # Tune these values as you accumulate more labelled data.
+                CLASS_CONF_THRESHOLDS: Dict[str, float] = {
+                    # Filling: model is biased toward this class — require very high
+                    # confidence before showing it; retrain with class weights to fix root cause
+                    "Filling":            0.75,
+                    "Dental Calculus":    0.45,
+                    "Dental Caries":      0.35,
+                    # High-stakes pathologies — keep low so we never miss them
+                    "Periapical Abscess": 0.25,
+                    "Periodontitis":      0.25,
+                    "Gingivitis":         0.30,
+                    "Impacted Tooth":     0.30,
+                }
+                DEFAULT_CONF_THRESHOLD = 0.30  # fallback for any unseen class
+
+                # Cap how many detections of the same class are shown.
+                # Prevents the model spamming "Filling x12" when the patient has 3.
+                CLASS_MAX_DETECTIONS: Dict[str, int] = {
+                    "Filling": 4,
+                }
+                DEFAULT_MAX_DETECTIONS = 6  # per class
+                # ─────────────────────────────────────────────────────────────────
+
+                # iou=0.35 → strict NMS: overlapping boxes on the same tooth get
+                # collapsed into one instead of appearing as 4-5 stacked boxes.
+                results = cls._yolo_model(image_path, conf=0.10, iou=0.35, verbose=False)
 
                 detections: List[Dict[str, Any]] = []
+                class_detection_counts: Dict[str, int] = {}  # tracks per-class count
 
                 for r in results:
                     if r.boxes is None:
@@ -98,6 +127,23 @@ class ImageService:
                         conf = float(box.conf[0])
                         class_id = int(box.cls[0])
                         class_name: str = cls._yolo_model.names[class_id]
+
+                        # Gate 1: per-class confidence threshold
+                        required_conf = CLASS_CONF_THRESHOLDS.get(class_name, DEFAULT_CONF_THRESHOLD)
+                        if conf < required_conf:
+                            print(f"[DentAI] Filtered '{class_name}' conf={conf:.2f} < {required_conf}")
+                            continue
+
+                        # Gate 2: per-class detection cap (already sorted by conf desc by YOLO)
+                        current_count = class_detection_counts.get(class_name, 0)
+                        max_allowed = CLASS_MAX_DETECTIONS.get(class_name, DEFAULT_MAX_DETECTIONS)
+                        if current_count >= max_allowed:
+                            print(f"[DentAI] Capped '{class_name}' at {max_allowed} detections")
+                            continue
+                        class_detection_counts[class_name] = current_count + 1
+
+                        # Fetch clinical advice for this class
+                        advice = AdviceEngine.get_advice(class_name)
 
                         # Map to FDI Tooth Numbering
                         cx = (x1 + x2) / 2.0
@@ -123,7 +169,7 @@ class ImageService:
                             "tooth_label": tooth_label
                         })
 
-                print(f"[DentAI] Inference complete. {len(detections)} detection(s) found.")
+                print(f"[DentAI] Inference complete. {len(detections)} detection(s) passed per-class thresholds.")
 
                 # Draw bounding boxes on the image using real detections
                 cls._create_annotated_image(image_path, annotated_path, detections)
