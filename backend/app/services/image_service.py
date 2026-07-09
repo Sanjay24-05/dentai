@@ -5,6 +5,7 @@ from PIL import Image
 from typing import List, Dict, Any, Tuple
 from app.config import YOLO_MODEL_PATH, PREDICTION_DIR
 from app.services.advice_engine import AdviceEngine
+from app.services.tooth_mapper import ToothMapper
 
 
 class ImageService:
@@ -64,6 +65,13 @@ class ImageService:
         filename = os.path.basename(image_path)
         annotated_path = os.path.join(PREDICTION_DIR, f"annotated_{filename}")
 
+        # Get image dimensions
+        try:
+            with Image.open(image_path) as img:
+                width, height = img.size
+        except Exception:
+            width, height = 800, 600
+
         # Attempt to load model if not already loaded
         yolo_available, status_msg = cls.check_model_status()
         if yolo_available:
@@ -76,10 +84,39 @@ class ImageService:
             try:
                 print(f"[DentAI] Running YOLOv8 inference on: {image_path}")
 
-                # Run inference (conf=0.25 is a sensible default; tune as needed)
-                results = cls._yolo_model(image_path, conf=0.25, verbose=False)
+                # ── Per-class confidence thresholds ───────────────────────────────
+                # Fillings are radiographically ambiguous and the model over-fires
+                # on them at low confidence. Each class has its own minimum bar;
+                # anything below is silently discarded before reaching the UI.
+                # Tune these values as you accumulate more labelled data.
+                CLASS_CONF_THRESHOLDS: Dict[str, float] = {
+                    # Filling: model is biased toward this class — require very high
+                    # confidence before showing it; retrain with class weights to fix root cause
+                    "Filling":            0.75,
+                    "Dental Calculus":    0.45,
+                    "Dental Caries":      0.35,
+                    # High-stakes pathologies — keep low so we never miss them
+                    "Periapical Abscess": 0.25,
+                    "Periodontitis":      0.25,
+                    "Gingivitis":         0.30,
+                    "Impacted Tooth":     0.30,
+                }
+                DEFAULT_CONF_THRESHOLD = 0.30  # fallback for any unseen class
+
+                # Cap how many detections of the same class are shown.
+                # Prevents the model spamming "Filling x12" when the patient has 3.
+                CLASS_MAX_DETECTIONS: Dict[str, int] = {
+                    "Filling": 4,
+                }
+                DEFAULT_MAX_DETECTIONS = 6  # per class
+                # ─────────────────────────────────────────────────────────────────
+
+                # iou=0.35 → strict NMS: overlapping boxes on the same tooth get
+                # collapsed into one instead of appearing as 4-5 stacked boxes.
+                results = cls._yolo_model(image_path, conf=0.10, iou=0.35, verbose=False)
 
                 detections: List[Dict[str, Any]] = []
+                class_detection_counts: Dict[str, int] = {}  # tracks per-class count
 
                 for r in results:
                     if r.boxes is None:
@@ -91,8 +128,30 @@ class ImageService:
                         class_id = int(box.cls[0])
                         class_name: str = cls._yolo_model.names[class_id]
 
-                        # Look up clinical advice & severity from AdviceEngine
+                        # Gate 1: per-class confidence threshold
+                        required_conf = CLASS_CONF_THRESHOLDS.get(class_name, DEFAULT_CONF_THRESHOLD)
+                        if conf < required_conf:
+                            print(f"[DentAI] Filtered '{class_name}' conf={conf:.2f} < {required_conf}")
+                            continue
+
+                        # Gate 2: per-class detection cap (already sorted by conf desc by YOLO)
+                        current_count = class_detection_counts.get(class_name, 0)
+                        max_allowed = CLASS_MAX_DETECTIONS.get(class_name, DEFAULT_MAX_DETECTIONS)
+                        if current_count >= max_allowed:
+                            print(f"[DentAI] Capped '{class_name}' at {max_allowed} detections")
+                            continue
+                        class_detection_counts[class_name] = current_count + 1
+
+                        # Fetch clinical advice for this class
                         advice = AdviceEngine.get_advice(class_name)
+
+                        # Map to FDI Tooth Numbering
+                        cx = (x1 + x2) / 2.0
+                        cy = (y1 + y2) / 2.0
+                        norm_x = cx / width if width > 0 else 0.5
+                        norm_y = cy / height if height > 0 else 0.5
+                        tooth_number = ToothMapper.map_coordinates(norm_x, norm_y)
+                        tooth_label = ToothMapper.get_tooth_label(tooth_number)
 
                         detections.append({
                             "id": f"det_{len(detections) + 1}",
@@ -106,9 +165,11 @@ class ImageService:
                             "recommended_treatment": advice.get("recommended_treatment", ""),
                             "lifestyle_recommendations": advice.get("lifestyle_recommendations", ""),
                             "preventive_care": advice.get("preventive_care", ""),
+                            "tooth_number": tooth_number,
+                            "tooth_label": tooth_label
                         })
 
-                print(f"[DentAI] Inference complete. {len(detections)} detection(s) found.")
+                print(f"[DentAI] Inference complete. {len(detections)} detection(s) passed per-class thresholds.")
 
                 # Draw bounding boxes on the image using real detections
                 cls._create_annotated_image(image_path, annotated_path, detections)
@@ -158,6 +219,16 @@ class ImageService:
         for i, raw_det in enumerate(demo_raw_detections):
             base_name = raw_det["disease_name"].replace(" [DEMO]", "")
             advice = AdviceEngine.get_advice(base_name)
+            
+            # Map coordinates for demo
+            bbox = raw_det["bounding_box"]
+            cx = (bbox[0] + bbox[2]) / 2.0
+            cy = (bbox[1] + bbox[3]) / 2.0
+            norm_x = cx / width if width > 0 else 0.5
+            norm_y = cy / height if height > 0 else 0.5
+            tooth_number = ToothMapper.map_coordinates(norm_x, norm_y)
+            tooth_label = ToothMapper.get_tooth_label(tooth_number)
+
             detections.append({
                 "id": f"det_demo_{i + 1}",
                 "disease_name": raw_det["disease_name"],
@@ -170,6 +241,8 @@ class ImageService:
                 "recommended_treatment": advice.get("recommended_treatment", ""),
                 "lifestyle_recommendations": advice.get("lifestyle_recommendations", ""),
                 "preventive_care": advice.get("preventive_care", ""),
+                "tooth_number": tooth_number,
+                "tooth_label": tooth_label
             })
 
         cls._create_annotated_image(image_path, annotated_path, detections)

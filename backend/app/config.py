@@ -12,6 +12,7 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 PORT = int(os.getenv("PORT", 8000))
 HOST = os.getenv("HOST", "127.0.0.1")
 DEBUG = os.getenv("DEBUG", "True").lower() == "true"
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 
 # Data Directories
 DATA_DIR = BACKEND_DIR / os.getenv("DATA_DIR", "data")

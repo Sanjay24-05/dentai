@@ -12,6 +12,8 @@ from app.services.image_service import ImageService
 from app.services.health_score import HealthScoringEngine
 from app.services.history_service import HistoryService
 from app.services.report_service import ReportService
+from app.services.dicom_service import DicomService
+from app.services.summary_service import SummaryService
 
 router = APIRouter(prefix="/api/diagnostic", tags=["diagnostic"])
 
@@ -21,13 +23,16 @@ async def analyze_xray(
     patient_name: str = Form("Anonymous Patient")
 ):
     """
-    Uploads a dental X-ray image and runs diagnosis.
+    Uploads a dental X-ray image (or DICOM) and runs diagnosis.
     Returns detected conditions, health score, and image download paths.
     """
-    # Verify file is an image
+    # Verify file is an image or DICOM
     content_type = file.content_type or ""
-    if not content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="Uploaded file must be an image.")
+    filename_lower = (file.filename or "").lower()
+    is_dcm_ext = filename_lower.endswith(('.dcm', '.dicom'))
+    
+    if not (content_type.startswith("image/") or content_type == "application/dicom" or is_dcm_ext):
+        raise HTTPException(status_code=400, detail="Uploaded file must be a standard image (PNG/JPG) or a DICOM file (.dcm).")
 
     # Create unique analysis run ID
     run_id = f"run_{uuid.uuid4().hex[:12]}"
@@ -44,13 +49,36 @@ async def analyze_xray(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to save uploaded image: {str(e)}")
 
+    # Check if this is a DICOM file and process it
+    analysis_image_path = original_path
+    
+    if DicomService.is_dicom_file(original_path):
+        png_filename = f"converted_{run_id}.png"
+        png_path = os.path.join(UPLOAD_DIR, png_filename)
+        
+        success, metadata, err_msg = DicomService.process_dicom(original_path, png_path)
+        if not success:
+            # Cleanup uploaded raw DICOM file
+            if os.path.exists(original_path):
+                os.remove(original_path)
+            raise HTTPException(status_code=400, detail=f"Failed to process DICOM file: {err_msg}")
+        
+        # Auto-fill patient name from DICOM header if user provided the default "Anonymous Patient"
+        if patient_name in ("Anonymous Patient", "") and metadata.get("patient_name"):
+            patient_name = metadata["patient_name"]
+            
+        analysis_image_path = png_path
+        original_filename = png_filename  # The web app should reference the displayable image
+
     # Perform analysis (includes YOLO integration points inside service)
     try:
-        detections, annotated_path, is_demo = ImageService.analyze_image(original_path, patient_name)
+        detections, annotated_path, is_demo = ImageService.analyze_image(analysis_image_path, patient_name)
     except Exception as e:
         # Cleanup uploaded file on failure
         if os.path.exists(original_path):
             os.remove(original_path)
+        if analysis_image_path != original_path and os.path.exists(analysis_image_path):
+            os.remove(analysis_image_path)
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
     # Calculate overall health scores
@@ -77,6 +105,16 @@ async def analyze_xray(
         "is_demo": is_demo,
         "demo_warning": "YOLOv8 model is not integrated. Operating in developer demonstration mode." if is_demo else None
     }
+
+    # Generate patient and clinical summaries using Gemini (or templates)
+    try:
+        pat_sum, clin_sum = SummaryService.generate_summaries(analysis_record)
+        analysis_record["patient_summary"] = pat_sum
+        analysis_record["clinical_summary"] = clin_sum
+    except Exception as e:
+        print(f"Failed to generate summaries: {e}")
+        analysis_record["patient_summary"] = ""
+        analysis_record["clinical_summary"] = ""
 
     # Generate PDF Report
     try:

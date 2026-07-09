@@ -228,12 +228,14 @@ class ReportService:
             detect_rows = [table_header]
             for det in detections:
                 name = det.get("disease_name", "Unknown")
+                tooth_num = det.get("tooth_number")
+                tooth_suffix = f" (Tooth {tooth_num})" if tooth_num else ""
                 conf = det.get("confidence", 0.0)
                 sev = det.get("severity", "Moderate")
                 urg = det.get("urgency", "Routine")
                 
                 detect_rows.append([
-                    Paragraph(name, body_style),
+                    Paragraph(f"{name}{tooth_suffix}", body_style),
                     Paragraph(f"{conf:.1%}", body_style),
                     Paragraph(sev, body_style),
                     Paragraph(urg, body_style)
@@ -256,6 +258,8 @@ class ReportService:
             
             for det in detections:
                 name = det.get("disease_name", "Unknown")
+                tooth_label = det.get("tooth_label", "")
+                title_text = f"{name} – {tooth_label}" if tooth_label else name
                 desc = det.get("description", "No details provided.")
                 causes = det.get("possible_causes", "N/A")
                 treatment = det.get("recommended_treatment", "Consult a dentist.")
@@ -263,7 +267,7 @@ class ReportService:
                 prevention = det.get("preventive_care", "N/A")
 
                 rec_text = f"""
-                <b>Condition: {name}</b><br/>
+                <b>Condition: {title_text}</b><br/>
                 • <b>Clinical Description:</b> {desc}<br/>
                 • <b>Potential Etiology (Causes):</b> {causes}<br/>
                 • <b>Recommended Clinical Interventions:</b> {treatment}<br/>
